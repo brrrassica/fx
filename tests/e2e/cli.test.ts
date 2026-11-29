@@ -1155,6 +1155,36 @@ describe("cli: closed terminal", () => {
   );
 
   test.skipIf(!Bun.which("python3"))(
+    "fx login opencode with stdin closed exits 129 after the paste prompt",
+    async () => {
+      const home = createIsolatedTestHome();
+      try {
+        const result = await runInPty({
+          mode: "separate_err",
+          argv: ["login", "opencode"],
+          cwd: home,
+          needle: "input hidden",
+          controllingTerminal: process.platform === "darwin",
+          env: { HOME: home, TERM: "xterm-256color", FX_SOUND: "0", FX_AUTO_UPGRADE: "0" },
+        });
+        const afterPrompt = result.stderr.split("input hidden): ").slice(1).join("");
+        expect({ status: result.status, afterPrompt }, "login opencode").toEqual({ status: 129, afterPrompt: "" });
+
+        const logout = await runInPty({
+          mode: "separate_err",
+          argv: ["logout", "opencode"],
+          cwd: home,
+          env: { HOME: home, TERM: "xterm-256color", FX_SOUND: "0", FX_AUTO_UPGRADE: "0" },
+        });
+        expect({ status: logout.status, stderr: logout.stderr }, "logout opencode").toEqual({ status: 0, stderr: "" });
+      } finally {
+        cleanupIsolatedTestHome(home);
+      }
+    },
+    TIMEOUT,
+  );
+
+  test.skipIf(!Bun.which("python3"))(
     "fx login grok with stdin closed exits 129 with empty stderr without hanging",
     async () => {
       const home = createIsolatedTestHome();

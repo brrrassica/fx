@@ -16,6 +16,7 @@ const builtin_commands = @import("../../builtins/commands.zig");
 const cli_flags = @import("../cli/cli_flags.zig");
 const chatgpt_oauth = @import("../auth/chatgpt_oauth.zig");
 const gemini_api_key = @import("../auth/gemini_api_key.zig");
+const opencode_api_key = @import("../auth/opencode_api_key.zig");
 const google_oauth = @import("../auth/google_oauth.zig");
 const grok_oauth = @import("../auth/grok_oauth.zig");
 const text_utils = @import("../shared/text_utils.zig");
@@ -200,6 +201,7 @@ pub fn Runtime(comptime App: type) type {
                         .codex => credentials.missing_chatgpt_interactive_credential_message,
                         .grok => credentials.missing_grok_interactive_credential_message,
                         .google => "Google authentication is unavailable.",
+                        .opencode => "OpenCode authentication is unavailable.",
                         .configured => "Configured provider authentication is unavailable. Check the connection's auth in ~/.fx/settings.json.",
                     },
                 }, true),
@@ -915,6 +917,18 @@ pub fn Runtime(comptime App: type) type {
                         prepareApiKeyInputBoundary(app);
                         app.auth.openGoogleApiKeyPickerFromRoot(app.alloc);
                     },
+                    .opencode_api_key => {
+                        if (comptime !runtime_profile.allows(App, .native_auth)) {
+                            try app.writeDomainNotice(.{
+                                .topic = "auth",
+                                .tone = .warning,
+                                .body = "API key setup is unavailable in this WASM session.",
+                            }, true);
+                            return;
+                        }
+                        prepareApiKeyInputBoundary(app);
+                        app.auth.openOpencodeApiKeyPickerFromRoot(app.alloc);
+                    },
                     .setup => {
                         if (comptime !runtime_profile.allows(App, .native_auth)) {
                             try app.writeDomainNotice(.{
@@ -1340,6 +1354,46 @@ pub fn Runtime(comptime App: type) type {
                     const body = try app.alloc.print(
                         "Saved the Gemini API key to {s}, but could not make it active.",
                         .{gemini_api_key.backendLabel()},
+                    );
+                    defer app.alloc.free(body);
+                    try app.writeDomainNotice(.{
+                        .topic = "auth",
+                        .tone = .warning,
+                        .body = body,
+                    }, true);
+                },
+                .opencode_saved => |changed| {
+                    try app.writeDomainNotice(.{
+                        .topic = "auth",
+                        .tone = .neutral,
+                        .body = "OpenCode API key saved.",
+                    }, true);
+                    if (comptime provider_runtime.supported(App)) {
+                        if (provider_runtime.providerOf(app, agent) != .opencode) {
+                            try switchProvider(app, agent, .opencode, false, .manual);
+                        } else {
+                            applyCredentialChange(app, changed);
+                        }
+                    } else {
+                        applyCredentialChange(app, changed);
+                    }
+                },
+                .opencode_store_failed => {
+                    const body = try app.alloc.print(
+                        "Could not save the OpenCode API key to {s}. Nothing was stored.",
+                        .{opencode_api_key.backendLabel()},
+                    );
+                    defer app.alloc.free(body);
+                    try app.writeDomainNotice(.{
+                        .topic = "auth",
+                        .tone = .@"error",
+                        .body = body,
+                    }, true);
+                },
+                .opencode_reload_failed => {
+                    const body = try app.alloc.print(
+                        "Saved the OpenCode API key to {s}, but could not make it active.",
+                        .{opencode_api_key.backendLabel()},
                     );
                     defer app.alloc.free(body);
                     try app.writeDomainNotice(.{
@@ -1840,6 +1894,7 @@ pub fn Runtime(comptime App: type) type {
                             prepareApiKeyInputBoundary(app);
                             app.auth.openGoogleApiKeyPicker(app.alloc);
                         },
+                        .opencode => {},
                         .gateway, .configured => {},
                     }
                 }
@@ -2621,6 +2676,7 @@ pub fn Runtime(comptime App: type) type {
                 .ai_gateway_api_key,
                 .stored_key,
                 .gemini_api_key,
+                .opencode_api_key,
                 .host_managed,
                 .configured,
                 => {},
@@ -2683,7 +2739,7 @@ pub fn Runtime(comptime App: type) type {
                 .chatgpt_subscription => try beginChatGptSignIn(app, agent),
                 .grok_subscription => try beginGrokSignIn(app, agent),
                 .google_subscription => try beginGoogleSignIn(app, agent),
-                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => {},
+                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .opencode_api_key, .host_managed, .configured => {},
             }
         }
 
@@ -3192,7 +3248,7 @@ test "interactive subscription sign-in rejects active and queued work before OAu
                 .codex => try Runtime(BusySignInApp).beginChatGptSignIn(&app, (&app).agent()),
                 .grok => try Runtime(BusySignInApp).beginGrokSignIn(&app, (&app).agent()),
                 .google => try Runtime(BusySignInApp).beginGoogleSignIn(&app, (&app).agent()),
-                .gateway, .configured => unreachable,
+                .opencode, .gateway, .configured => unreachable,
             }
 
             try std.testing.expectEqual(@as(usize, 0), app.auth.start_count);
