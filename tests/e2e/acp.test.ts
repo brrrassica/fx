@@ -978,6 +978,22 @@ test("configured provider ACP names a refused setting and what to do", async () 
   } finally { await client.close(); fixture.close(); }
 }, 30000);
 
+test("ACP session/new refuses an MCP server URL with a bracketed host that is no IPv6 literal and a port", async () => {
+  const fixture = createConfiguredProviderFixture();
+  const client = await AcpClient.create({ cwd: fixture.workspace, env: fixture.env });
+  try {
+    await client.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    for (const url of ["https://[::1]evil.test/mcp", "https://[]/mcp", "https://[::1]:foo]/mcp"]) {
+      const refused = await client.request("session/new", {
+        cwd: fixture.workspace,
+        mcpServers: [{ type: "http", name: "remote", url, headers: [] }],
+      }) as any;
+      expect(refused.result).toBeUndefined();
+      expect(refused.error.message).toBe("MCP server url must be a valid HTTPS or explicit loopback HTTP endpoint");
+    }
+  } finally { await client.close(); fixture.close(); }
+}, 30000);
+
 test("configured provider ACP loads no session whose connection changed, and says what to do", async () => {
   const fixture = createConfiguredProviderFixture();
   try {
@@ -14281,6 +14297,7 @@ describe("acp: model-independent", () => {
         ["child_open_tool", "toolbox", { open: MCP_TOOL_NAME, kind: "tool" }],
         ["child_open_server", "toolbox", { open: "fixture", kind: "mcp_server" }],
         ["child_search", "toolbox", { search: "echo" }],
+        ["child_run_bash", "toolbox", { run: "bash", arguments: {} }],
       ];
       const gateway = startDynamicFakeGateway((body) => {
         if (!body.includes('"name":"subagent"')) {
@@ -14317,6 +14334,7 @@ describe("acp: model-independent", () => {
         const search = JSON.parse(reloadMcpResult(gateway, "child_search"));
         expect(search.mcp_state).toBe("servers_changed");
         expect(search.mcp_error).toBe(`MCP search is not available to this work: ${reason}`);
+        expect(reloadMcpResult(gateway, "child_run_bash")).toBe("No tool named bash is in the toolbox. Use toolbox search to find it.");
         expect(client.stderr).toBe("");
       } finally {
         writeFileSync(hold.release, "");
