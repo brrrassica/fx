@@ -792,7 +792,7 @@ fn keychainReadDeferrable(
     const source = preferred orelse return !env_credential_present;
     return switch (source) {
         .fx_login, .stored_key => true,
-        .vercel_oidc_token, .ai_gateway_api_key, .chatgpt_subscription, .grok_subscription, .gemini_api_key, .google_subscription, .host_managed, .configured => false,
+        .vercel_oidc_token, .ai_gateway_api_key, .chatgpt_subscription, .grok_subscription, .gemini_api_key, .opencode_api_key, .google_subscription, .host_managed, .configured => false,
     };
 }
 

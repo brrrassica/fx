@@ -24,6 +24,7 @@ const FindGenericPasswordFn = *const fn (
 
 pub const service_name = "FX_AI_GATEWAY_API_KEY";
 pub const gemini_api_key_service_name = "FX_GEMINI_API_KEY";
+pub const opencode_api_key_service_name = "FX_OPENCODE_API_KEY";
 /// The sign-in credentials the MCP engine hands fx to keep, a different format.
 /// Not `FX_MCP_OAUTH_CREDENTIALS_V2`: fx builds that still run read and
 /// rewrite that item (`mcp_host/credentials.zig` says why).
@@ -173,6 +174,11 @@ pub fn loadGeminiApiKey(alloc: std.mem.Allocator) !?[]u8 {
     return loadFromService(alloc, gemini_api_key_service_name);
 }
 
+/// Caller owns the returned slice and must zero and free it via `secret.zeroAndFree`.
+pub fn loadOpencodeApiKey(alloc: std.mem.Allocator) !?[]u8 {
+    return loadFromService(alloc, opencode_api_key_service_name);
+}
+
 /// Checks Keychain metadata only. It never asks Security.framework for the
 /// secret value and never spawns the `security` command-line tool.
 pub fn contains() Error!host.SecretStorePresence {
@@ -181,6 +187,10 @@ pub fn contains() Error!host.SecretStorePresence {
 
 pub fn geminiApiKeyPresence() Error!host.SecretStorePresence {
     return containsService(gemini_api_key_service_name);
+}
+
+pub fn opencodeApiKeyPresence() Error!host.SecretStorePresence {
+    return containsService(opencode_api_key_service_name);
 }
 
 pub fn oauthSessionPresence() Error!host.SecretStorePresence {
@@ -399,8 +409,20 @@ pub fn storeGeminiApiKeyInteractive() Error!void {
     return runInteractiveStore(geminiStoreArgv(try accountName(&account_buf)));
 }
 
+/// The OpenCode API key item, prompted the same way as `storeInteractive`.
+pub fn storeOpencodeApiKeyInteractive() Error!void {
+    if (!isAvailable()) return error.UnsupportedPlatform;
+
+    var account_buf: AccountBuffer = undefined;
+    return runInteractiveStore(opencodeStoreArgv(try accountName(&account_buf)));
+}
+
 fn geminiStoreArgv(account: []const u8) [8][]const u8 {
     return .{ "/usr/bin/security", "add-generic-password", "-a", account, "-s", gemini_api_key_service_name, "-U", "-w" };
+}
+
+fn opencodeStoreArgv(account: []const u8) [8][]const u8 {
+    return .{ "/usr/bin/security", "add-generic-password", "-a", account, "-s", opencode_api_key_service_name, "-U", "-w" };
 }
 
 fn runInteractiveStore(argv: [8][]const u8) Error!void {
@@ -428,6 +450,18 @@ pub fn storeGeminiApiKey(value: []const u8) Error!void {
 
     if (comptime builtin.target.os.tag == .macos) return storeValueMac(gemini_api_key_service_name, value);
     return error.UnsupportedPlatform;
+}
+
+pub fn storeOpencodeApiKey(value: []const u8) Error!void {
+    if (!isAvailable()) return error.UnsupportedPlatform;
+    if (value.len == 0) return error.KeychainWriteFailed;
+
+    if (comptime builtin.target.os.tag == .macos) return storeValueMac(opencode_api_key_service_name, value);
+    return error.UnsupportedPlatform;
+}
+
+pub fn deleteOpencodeApiKey(alloc: std.mem.Allocator) Error!bool {
+    return deleteServiceItem(alloc, opencode_api_key_service_name);
 }
 
 pub fn deleteGeminiApiKey(alloc: std.mem.Allocator) Error!bool {

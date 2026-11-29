@@ -74,7 +74,7 @@ pub fn logoutFallbackProviders(facts: LogoutFacts) [2]?model_provider.ProviderId
     if (!removed.eql(facts.selected) or removed == .gateway) return candidates;
 
     var count: usize = 0;
-    for ([_]model_provider.ProviderId{ .gateway, .codex, .grok, .google }) |provider| {
+    for ([_]model_provider.ProviderId{ .gateway, .codex, .grok, .google, .opencode }) |provider| {
         if (count >= candidates.len) break;
         if (provider.eql(removed)) continue;
         const available = switch (provider) {
@@ -86,6 +86,7 @@ pub fn logoutFallbackProviders(facts: LogoutFacts) [2]?model_provider.ProviderId
             .grok => facts.available_sources.contains(.grok_subscription),
             .google => facts.available_sources.contains(.gemini_api_key) or
                 facts.available_sources.contains(.google_subscription),
+            .opencode => facts.available_sources.contains(.opencode_api_key),
             .configured => false,
         };
         if (!available) continue;
@@ -192,6 +193,10 @@ pub fn signInCompletion(
             .{ .switch_provider = .google }
         else
             .{ .activate_source = .google_subscription },
+        .opencode => if (provider_routing_supported)
+            .{ .switch_provider = .opencode }
+        else
+            .{ .activate_source = .opencode_api_key },
     };
 }
 

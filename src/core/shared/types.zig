@@ -123,6 +123,7 @@ pub const CredentialSource = enum {
     chatgpt_subscription,
     grok_subscription,
     gemini_api_key,
+    opencode_api_key,
     google_subscription,
     host_managed,
     configured,

@@ -28,6 +28,7 @@ const login_providers = [_]command_specs.SubcommandDoc{
     .{ .usage = "codex", .description = "ChatGPT subscription" },
     .{ .usage = "grok", .description = "Grok subscription" },
     .{ .usage = "google", .description = "Sign in with Google (AI Pro or Ultra), or paste a Gemini API key with --api-key", .options = &google_login_options },
+    .{ .usage = "opencode", .description = "OpenCode Go, pasting a Console API key", .options = &google_login_options },
 };
 
 pub const login_options = [_]command_specs.OptionDoc{
@@ -47,6 +48,7 @@ const logout_providers = [_]command_specs.SubcommandDoc{
     .{ .usage = "codex", .description = "ChatGPT subscription" },
     .{ .usage = "grok", .description = "Grok subscription" },
     .{ .usage = "google", .description = "Google AI Pro or Ultra plan, or Gemini API key", .options = &google_logout_options },
+    .{ .usage = "opencode", .description = "OpenCode Go" },
 };
 
 pub const sessions_options = [_]command_specs.OptionDoc{
@@ -231,7 +233,7 @@ const mod_subcommands = [_]command_specs.SubcommandDoc{
 
 const permission_modes = [_][]const u8{ "ask", "auto", "full-access" };
 /// The built-in providers. A configured connection's name is also accepted.
-const builtin_providers = [_][]const u8{ "gateway", "codex", "grok", "google" };
+const builtin_providers = [_][]const u8{ "gateway", "codex", "grok", "google", "opencode" };
 
 /// Whether a command takes the gateway provider-order flags.
 const ProviderOrder = enum { with_provider_order, without_provider_order };
@@ -248,7 +250,7 @@ fn agentRunOptions(comptime scope: []const u8, comptime provider_order: Provider
         .{ .flag = "--auto", .description = "Automatically review unresolved permission requests" },
         .{ .flag = "--full-access", .description = "Disable fx permission checks" },
         .{ .flag = "--yolo", .description = "Alias for --full-access" },
-        .{ .flag = "--provider <name>", .description = "Override the model provider for " ++ scope ++ " (gateway, codex, grok, google, or a configured name)", .values = &builtin_providers },
+        .{ .flag = "--provider <name>", .description = "Override the model provider for " ++ scope ++ " (gateway, codex, grok, google, opencode, or a configured name)", .values = &builtin_providers },
         .{ .flag = "--model <id>", .description = "Override the model for " ++ scope },
         .{ .flag = "--effort <level>", .description = "Override the reasoning effort for " ++ scope },
         .{ .flag = "--fast", .description = "Enable Fast mode for " ++ scope ++ " when the model supports it" },
@@ -333,7 +335,7 @@ pub const top_level_specs = [_]TopLevelSpec{
     .{
         .kind = .login,
         .token = "login",
-        .usage = "login [vercel|codex|grok|google] [--api-key]",
+        .usage = "login [vercel|codex|grok|google|opencode] [--api-key]",
         .summary = "Sign in to Vercel or a selected provider",
         .subcommands = &login_providers,
         .options = &login_options,
@@ -341,7 +343,7 @@ pub const top_level_specs = [_]TopLevelSpec{
     .{
         .kind = .logout,
         .token = "logout",
-        .usage = "logout [vercel|codex|grok|google] [--disconnect]",
+        .usage = "logout [vercel|codex|grok|google|opencode] [--disconnect]",
         .summary = "Sign out of Vercel or a selected provider session",
         .subcommands = &logout_providers,
         .options = &google_logout_options,
@@ -656,7 +658,7 @@ pub const top_level_flags = [_]TopLevelFlag{
     },
     .{
         .usage = "--provider <name>",
-        .description = "Override the model provider for an interactive session (gateway, codex, grok, google, or a configured name)",
+        .description = "Override the model provider for an interactive session (gateway, codex, grok, google, opencode, or a configured name)",
     },
     .{
         .usage = "--provider-order <a,b,...>",

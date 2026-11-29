@@ -13,6 +13,8 @@ const streams = @import("../core/agent/stream_provider.zig");
 const io = @import("../core/shared/io.zig");
 const secret = @import("../core/auth/secret.zig");
 const debug_trace = @import("../core/shared/debug_trace.zig");
+const model_provider = @import("../core/config/model_provider.zig");
+const types = @import("../core/shared/types.zig");
 const request_deadlines = @import("request_deadlines.zig");
 const sse = @import("sse.zig");
 const catalog_fetch_failure = @import("catalog_fetch_failure.zig");
@@ -142,11 +144,23 @@ fn commandConnection(definition: *const definitions.Definition) command_auth.Con
     };
 }
 
+/// Whether `definition` may carry a credential from `source`. A settings
+/// connection takes only its own `.configured` slot; a built-in provider that
+/// reuses a connection definition for transport, such as OpenCode Zen,
+/// authorizes its own credential source through the provider catalog.
+fn credentialAuthorized(definition: *const definitions.Definition, source: ?types.CredentialSource) bool {
+    const selected = source orelse return false;
+    if (selected == .configured) return true;
+    const provider = model_provider.parse(definition.id) orelse return false;
+    if (provider == .configured) return false;
+    return model_provider.authorizesCredential(provider, selected);
+}
+
 /// The bearer token `request` carries, checked against the connection's auth.
 /// An adapter calls this before it builds a body, so a request with the wrong
 /// credential fails on that and not on what the body would have held.
 pub fn tokenOf(definition: *const definitions.Definition, request: streams.ModelRequest) !?[]const u8 {
-    if (request.credential.credentialSource() != .configured) return error.ConfiguredProviderCredentialRequired;
+    if (!credentialAuthorized(definition, request.credential.credentialSource())) return error.ConfiguredProviderCredentialRequired;
     const token = request.credential.secret();
     if (token) |value| {
         if (value.len > max_secret_bytes) return error.InvalidConfiguredProviderCredential;
@@ -438,6 +452,28 @@ pub fn fetchModelIds(alloc: Allocator, definition: *const definitions.Definition
         },
         .command => return .{ .failure = .credential },
     }
+    return fetchModelsWithAuth(alloc, definition, cancel, deadline, bound_ms, authorization, headers.list, null);
+}
+
+/// The model list for a built-in provider that reuses a connection
+/// definition, authenticated with an explicit token instead of the
+/// definition's environment variable. Caller owns nothing; free ids with
+/// `freeIds` on success.
+pub fn fetchModelIdsWithToken(alloc: Allocator, definition: *const definitions.Definition, cancel_flag: ?*std.atomic.Value(bool), token: []const u8) Allocator.Error!ModelsResult {
+    var never_cancelled = std.atomic.Value(bool).init(false);
+    const cancel = cancel_flag orelse &never_cancelled;
+    if (cancel.load(.seq_cst)) return .{ .failure = .cancelled };
+    const bound_ms = definition.timeouts.first_response_ms orelse short_reply_ms;
+    const deadline = std.Io.Clock.Timestamp.fromNow(io.getIo(), .{ .clock = .awake, .raw = .fromMilliseconds(bound_ms) });
+    if (token.len == 0 or token.len > max_secret_bytes) return .{ .failure = .credential };
+    for (token) |byte| if (byte <= 0x20 or byte >= 0x7f) return .{ .failure = .credential };
+    var headers = Headers.resolve(alloc, definition, &.{}) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .failure = .credential },
+    };
+    defer headers.deinit(alloc);
+    const authorization = try alloc.print("Bearer {s}", .{token});
+    defer secret.zeroAndFree(alloc, authorization);
     return fetchModelsWithAuth(alloc, definition, cancel, deadline, bound_ms, authorization, headers.list, null);
 }
 

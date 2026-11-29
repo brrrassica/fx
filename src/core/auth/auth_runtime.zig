@@ -5,6 +5,7 @@ const auth_transition = @import("auth_transition.zig");
 const credentials = @import("credentials.zig");
 const chatgpt_oauth = @import("chatgpt_oauth.zig");
 const gemini_api_key = @import("gemini_api_key.zig");
+const opencode_api_key = @import("opencode_api_key.zig");
 const google_oauth = @import("google_oauth.zig");
 const grok_oauth = @import("grok_oauth.zig");
 const host = @import("../hosts/host.zig");
@@ -745,6 +746,7 @@ test "credential preparation preserves failure categories across providers" {
 pub const ApiKeyTarget = enum {
     gateway,
     google,
+    opencode,
 };
 
 pub const AcquisitionAction = enum {
@@ -754,6 +756,7 @@ pub const AcquisitionAction = enum {
     grok_login,
     google_login,
     gemini_api_key,
+    opencode_api_key,
     setup,
     change_team,
     switch_credential,
@@ -792,6 +795,9 @@ pub const ApiKeySaveResult = union(enum) {
     gemini_saved: bool,
     gemini_store_failed,
     gemini_reload_failed,
+    opencode_saved: bool,
+    opencode_store_failed,
+    opencode_reload_failed,
 };
 
 /// The save does a gateway round trip and a key-store write, either of which can
@@ -807,10 +813,13 @@ pub const ApiKeySaveOutcome = union(enum) {
     gemini_store_failed,
     gemini_reload_failed,
     gemini_loaded: credentials.Credential,
+    opencode_store_failed,
+    opencode_reload_failed,
+    opencode_loaded: credentials.Credential,
 
     pub fn deinit(self: *ApiKeySaveOutcome, alloc: Allocator) void {
         switch (self.*) {
-            .loaded, .gemini_loaded => |*credential| credential.deinit(alloc),
+            .loaded, .gemini_loaded, .opencode_loaded => |*credential| credential.deinit(alloc),
             else => {},
         }
         self.* = .reload_failed;
@@ -823,6 +832,7 @@ const ApiKeySaveDeps = struct {
     validator: api_key_validator.Provider = api_key_validator.unavailable_provider,
     store: StoredKeyStoreFn = storeUnavailableSecret,
     store_gemini: StoredKeyStoreFn = storeGeminiSecret,
+    store_opencode: StoredKeyStoreFn = storeOpencodeSecret,
     loader: CredentialLoaderFn = loadCredentialSource,
 };
 
@@ -868,6 +878,23 @@ fn performApiKeySave(alloc: Allocator, key: []const u8, deps: ApiKeySaveDeps) Ap
                 return .gemini_reload_failed;
             }
             return .{ .gemini_loaded = credential };
+        },
+        .opencode => {
+            deps.store_opencode(deps.ctx, alloc, key) catch |err| {
+                debug_trace.logf("auth", "opencode api key save failed step=store err={s}", .{@errorName(err)});
+                return .opencode_store_failed;
+            };
+            const loaded = deps.loader(deps.ctx, alloc, .opencode_api_key) catch |err| {
+                debug_trace.logf("auth", "opencode api key save failed step=reload err={s}", .{@errorName(err)});
+                return .opencode_reload_failed;
+            };
+            const credential = loaded orelse return .opencode_reload_failed;
+            if (credential.source != .opencode_api_key) {
+                var wrong = credential;
+                wrong.deinit(alloc);
+                return .opencode_reload_failed;
+            }
+            return .{ .opencode_loaded = credential };
         },
     }
 }
@@ -2134,6 +2161,7 @@ pub const PickerView = struct {
                 .grok_login => "Sign in with Grok",
                 .google_login => self.googlePlanLabel(),
                 .gemini_api_key => "Gemini API key",
+                .opencode_api_key => "OpenCode API key",
                 .setup => if (self.include_skip) "Add an API key" else "API key",
                 .change_team => "Change team",
                 .switch_credential => "Switch credential",
@@ -2155,6 +2183,7 @@ pub const PickerView = struct {
                 .grok_login => if (self.available_sources.contains(.grok_subscription)) "connected" else "",
                 .google_login => if (self.available_sources.contains(.google_subscription)) "connected" else "",
                 .gemini_api_key => if (self.available_sources.contains(.gemini_api_key)) "connected" else "",
+                .opencode_api_key => if (self.available_sources.contains(.opencode_api_key)) "connected" else "",
                 .setup, .switch_credential, .switch_provider => "",
                 .automatic => "use the first available source",
                 .change_team => if (self.team_list_loading)
@@ -2174,7 +2203,7 @@ pub const PickerView = struct {
                 (action != .chatgpt_login or !host_target.is_wasm) and
                 (action != .grok_login or !host_target.is_wasm) and
                 (action != .google_login or !host_target.is_wasm) and
-                (action != .gemini_api_key or !host_target.is_wasm),
+                (action != .gemini_api_key and action != .opencode_api_key or !host_target.is_wasm),
             .provider, .source, .team => true,
         };
     }
@@ -2188,7 +2217,7 @@ pub const PickerView = struct {
 };
 
 fn connectionChoiceCount() usize {
-    return if (comptime host_target.is_wasm) 2 else 6;
+    return if (comptime host_target.is_wasm) 2 else 7;
 }
 
 fn connectionChoiceAt(index: usize) ?Choice {
@@ -2205,7 +2234,8 @@ fn connectionChoiceAt(index: usize) ?Choice {
         2 => .{ .action = .grok_login },
         3 => .{ .action = .google_login },
         4 => .{ .action = .gemini_api_key },
-        5 => .{ .action = .setup },
+        5 => .{ .action = .opencode_api_key },
+        6 => .{ .action = .setup },
         else => null,
     };
 }
@@ -2324,6 +2354,7 @@ pub const StatusSnapshot = struct {
                 .interactive => credentials.missing_grok_interactive_credential_message,
             },
             .gemini_api_key => "Gemini API key is unavailable. Set GEMINI_API_KEY; no other credential was selected.",
+            .opencode_api_key => "OpenCode API key is unavailable. Set OPENCODE_API_KEY or run fx login opencode --api-key; no other credential was selected.",
             .google_subscription => "Google AI Pro or Ultra plan is not signed in; no other credential was selected.",
             .host_managed => automatic_help,
             .configured => "The configured provider credential is unavailable. Check the connection's auth in ~/.fx/settings.json; no other provider was selected.",
@@ -3368,6 +3399,14 @@ pub const Runtime = struct {
         self.openApiKeyPickerWithOptions(alloc, true, false, .google);
     }
 
+    pub fn openOpencodeApiKeyPicker(self: *Self, alloc: Allocator) void {
+        self.openApiKeyPickerWithOptions(alloc, false, false, .opencode);
+    }
+
+    pub fn openOpencodeApiKeyPickerFromRoot(self: *Self, alloc: Allocator) void {
+        self.openApiKeyPickerWithOptions(alloc, true, false, .opencode);
+    }
+
     /// Opens the key field for the inline `/provider` picker. The stage is the
     /// same one the staged panel uses, so entry, saving, and cancelling all
     /// keep working; only the rendering differs.
@@ -3377,6 +3416,10 @@ pub const Runtime = struct {
 
     pub fn openGoogleApiKeyPickerInline(self: *Self, alloc: Allocator) void {
         self.openApiKeyPickerWithOptions(alloc, false, true, .google);
+    }
+
+    pub fn openOpencodeApiKeyPickerInline(self: *Self, alloc: Allocator) void {
+        self.openApiKeyPickerWithOptions(alloc, false, true, .opencode);
     }
 
     fn openApiKeyPickerWithOptions(
@@ -3589,6 +3632,7 @@ pub const Runtime = struct {
             .validator = self.api_key_validator,
             .store = storeRuntimeSecret,
             .store_gemini = storeGeminiSecret,
+            .store_opencode = storeOpencodeSecret,
             .loader = loadRuntimeCredentialSource,
         });
     }
@@ -3631,6 +3675,8 @@ pub const Runtime = struct {
             .reload_failed => .reload_failed,
             .gemini_store_failed => .gemini_store_failed,
             .gemini_reload_failed => .gemini_reload_failed,
+            .opencode_store_failed => .opencode_store_failed,
+            .opencode_reload_failed => .opencode_reload_failed,
             .loaded => |*credential| blk: {
                 var owned = credential.*;
                 outcome = .reload_failed;
@@ -3642,6 +3688,12 @@ pub const Runtime = struct {
                 outcome = .gemini_reload_failed;
                 defer owned.deinit(alloc);
                 break :blk .{ .gemini_saved = self.adoptCredential(alloc, &owned) };
+            },
+            .opencode_loaded => |*credential| blk: {
+                var owned = credential.*;
+                outcome = .opencode_reload_failed;
+                defer owned.deinit(alloc);
+                break :blk .{ .opencode_saved = self.adoptCredential(alloc, &owned) };
             },
         };
     }
@@ -3691,7 +3743,7 @@ pub const Runtime = struct {
         if (stage == .api_key) {
             const returns_to_root = self.api_key_returns_to_root;
             const target = self.api_key_target;
-            const action: AcquisitionAction = if (target == .google) .gemini_api_key else .setup;
+            const action: AcquisitionAction = if (target == .google) .gemini_api_key else if (target == .opencode) .opencode_api_key else .setup;
             self.exitApiKeyStage(alloc, .cancel);
             if (!returns_to_root) {
                 self.picker_active = false;
@@ -3752,7 +3804,7 @@ pub const Runtime = struct {
             .connections => switch (selected) {
                 .action => |action| switch (action) {
                     .login, .chatgpt_login, .grok_login, .google_login => self.closePicker(alloc),
-                    .gemini_api_key, .setup => {},
+                    .gemini_api_key, .opencode_api_key, .setup => {},
                     .connections,
                     .change_team,
                     .switch_credential,
@@ -3780,7 +3832,7 @@ pub const Runtime = struct {
                         self.openSwitchCredentialPicker(alloc);
                         return null;
                     },
-                    .gemini_api_key, .setup => {},
+                    .gemini_api_key, .opencode_api_key, .setup => {},
                     // Only reachable from the switch screen, never the root.
                     .automatic => unreachable,
                     .login, .chatgpt_login, .grok_login, .google_login => self.closePicker(alloc),
@@ -4336,6 +4388,10 @@ fn storeGeminiSecret(_: ?*anyopaque, alloc: Allocator, value: []const u8) !void 
     return gemini_api_key.save(alloc, value);
 }
 
+fn storeOpencodeSecret(_: ?*anyopaque, alloc: Allocator, value: []const u8) !void {
+    return opencode_api_key.save(alloc, value);
+}
+
 fn storeUnavailableSecret(_: ?*anyopaque, _: Allocator, _: []const u8) !void {
     return error.StoredKeyWriteFailed;
 }
@@ -4426,6 +4482,7 @@ fn credentialAuthorityFacts(credential: credentials.Credential) auth_transition.
             .chatgpt_subscription => .codex,
             .grok_subscription => .grok,
             .gemini_api_key, .google_subscription => .google,
+            .opencode_api_key => .opencode,
             else => .gateway,
         },
         .source = credential.source,
@@ -5971,7 +6028,7 @@ test "auth onboarding picker exposes the setup paths" {
 
     const picker = runtime.pickerView();
     try std.testing.expect(picker.include_skip);
-    try std.testing.expectEqual(@as(usize, 6), picker.choiceCount());
+    try std.testing.expectEqual(@as(usize, 7), picker.choiceCount());
     try std.testing.expect((Choice{ .action = .login }).eql(picker.choiceAt(0).?));
     try std.testing.expect((Choice{ .action = .chatgpt_login }).eql(picker.choiceAt(1).?));
     try std.testing.expect((Choice{ .action = .grok_login }).eql(picker.choiceAt(2).?));
@@ -5979,9 +6036,11 @@ test "auth onboarding picker exposes the setup paths" {
     try std.testing.expectEqualStrings("Sign in with Google (AI Pro or Ultra)", picker.choiceLabel(picker.choiceAt(3).?));
     try std.testing.expect((Choice{ .action = .gemini_api_key }).eql(picker.choiceAt(4).?));
     try std.testing.expectEqualStrings("Gemini API key", picker.choiceLabel(picker.choiceAt(4).?));
-    try std.testing.expect((Choice{ .action = .setup }).eql(picker.choiceAt(5).?));
-    try std.testing.expectEqualStrings("Add an API key", picker.choiceLabel(picker.choiceAt(5).?));
-    try std.testing.expect(picker.choiceAt(6) == null);
+    try std.testing.expect((Choice{ .action = .opencode_api_key }).eql(picker.choiceAt(5).?));
+    try std.testing.expectEqualStrings("OpenCode API key", picker.choiceLabel(picker.choiceAt(5).?));
+    try std.testing.expect((Choice{ .action = .setup }).eql(picker.choiceAt(6).?));
+    try std.testing.expectEqualStrings("Add an API key", picker.choiceLabel(picker.choiceAt(6).?));
+    try std.testing.expect(picker.choiceAt(7) == null);
 }
 
 test "setup provider and connections pickers expose Google on native builds" {
@@ -6236,7 +6295,7 @@ test "api key save from setup returns to the selected Connections row" {
     runtime.openPicker(alloc);
     try std.testing.expect(runtime.takePickerChoice(alloc) == null);
     try std.testing.expectEqual(PickerStage.connections, runtime.pickerView().stage);
-    for (0..5) |_| try std.testing.expect(runtime.movePicker(1));
+    for (0..6) |_| try std.testing.expect(runtime.movePicker(1));
     try std.testing.expect((Choice{ .action = .setup }).eql(runtime.takePickerChoice(alloc).?));
 
     runtime.openApiKeyPickerFromRoot(alloc);
@@ -6252,7 +6311,8 @@ test "api key save from setup returns to the selected Connections row" {
     try std.testing.expectEqual(PickerStage.connections, picker.stage);
     try std.testing.expect((Choice{ .action = .setup }).eql(picker.selected_choice.?));
     try std.testing.expect((Choice{ .action = .gemini_api_key }).eql(picker.choiceAt(4).?));
-    try std.testing.expect(picker.choiceIsSelected(picker.choiceAt(5).?));
+    try std.testing.expect((Choice{ .action = .opencode_api_key }).eql(picker.choiceAt(5).?));
+    try std.testing.expect(picker.choiceIsSelected(picker.choiceAt(6).?));
 }
 
 test "auth runtime saves and reloads through its injected secret store" {
@@ -6400,6 +6460,9 @@ test "api key stage zeroes its allocation on every exit path" {
             .gemini_loaded => .{ .gemini_saved = true },
             .gemini_store_failed => .gemini_store_failed,
             .gemini_reload_failed => .gemini_reload_failed,
+            .opencode_loaded => .{ .opencode_saved = true },
+            .opencode_store_failed => .opencode_store_failed,
+            .opencode_reload_failed => .opencode_reload_failed,
         };
         try std.testing.expect(result == .gateway_unavailable);
         try std.testing.expectEqual(@as(usize, 0), fixture.store_calls);
@@ -6432,6 +6495,9 @@ test "api key stage zeroes its allocation on every exit path" {
             .gemini_loaded => .{ .gemini_saved = true },
             .gemini_store_failed => .gemini_store_failed,
             .gemini_reload_failed => .gemini_reload_failed,
+            .opencode_loaded => .{ .opencode_saved = true },
+            .opencode_store_failed => .opencode_store_failed,
+            .opencode_reload_failed => .opencode_reload_failed,
         };
         try std.testing.expect(result == .saved);
         try std.testing.expectEqual(@as(usize, 1), fixture.store_calls);
@@ -6464,6 +6530,9 @@ test "api key stage zeroes its allocation on every exit path" {
             .gemini_loaded => .{ .gemini_saved = true },
             .gemini_store_failed => .gemini_store_failed,
             .gemini_reload_failed => .gemini_reload_failed,
+            .opencode_loaded => .{ .opencode_saved = true },
+            .opencode_store_failed => .opencode_store_failed,
+            .opencode_reload_failed => .opencode_reload_failed,
         };
         try std.testing.expect(result == .gateway_refused);
         try std.testing.expectEqual(@as(usize, 0), fixture.store_calls);
@@ -6496,6 +6565,9 @@ test "api key stage zeroes its allocation on every exit path" {
             .gemini_loaded => .{ .gemini_saved = true },
             .gemini_store_failed => .gemini_store_failed,
             .gemini_reload_failed => .gemini_reload_failed,
+            .opencode_loaded => .{ .opencode_saved = true },
+            .opencode_store_failed => .opencode_store_failed,
+            .opencode_reload_failed => .opencode_reload_failed,
         };
         try std.testing.expect(result == .store_failed);
         try std.testing.expectEqual(@as(usize, 1), fixture.store_calls);
@@ -6528,6 +6600,9 @@ test "api key stage zeroes its allocation on every exit path" {
             .gemini_loaded => .{ .gemini_saved = true },
             .gemini_store_failed => .gemini_store_failed,
             .gemini_reload_failed => .gemini_reload_failed,
+            .opencode_loaded => .{ .opencode_saved = true },
+            .opencode_store_failed => .opencode_store_failed,
+            .opencode_reload_failed => .opencode_reload_failed,
         };
         try std.testing.expect(result == .reload_failed);
         try expectApiKeyAllocationCleared(&runtime, &backing, sentinel);

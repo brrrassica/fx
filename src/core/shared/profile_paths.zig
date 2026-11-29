@@ -9,6 +9,7 @@ pub const grok_auth_file_name = "grok-auth.json";
 pub const google_auth_file_name = "google-auth.json";
 pub const api_key_file_name = "api-key";
 pub const gemini_api_key_file_name = "gemini-api-key";
+pub const opencode_api_key_file_name = "opencode-api-key";
 pub const sessions_dir_name = "sessions";
 const hosts_dir_name = "hosts";
 /// Side folders older v2 sessions kept (D27): v1's per-session layout, one
@@ -201,6 +202,10 @@ pub fn apiKeyPath(alloc: Allocator, home: []const u8) ![]u8 {
 
 pub fn geminiApiKeyPath(alloc: Allocator, home: []const u8) ![]u8 {
     return rootPath(alloc, home, &.{gemini_api_key_file_name});
+}
+
+pub fn opencodeApiKeyPath(alloc: Allocator, home: []const u8) ![]u8 {
+    return rootPath(alloc, home, &.{opencode_api_key_file_name});
 }
 
 pub fn sessionsDir(alloc: Allocator, home: []const u8) ![]u8 {

@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 const chatgpt_oauth = @import("chatgpt_oauth.zig");
 const chatgpt_session = @import("chatgpt_session.zig");
 const gemini_api_key = @import("gemini_api_key.zig");
+const opencode_api_key = @import("opencode_api_key.zig");
 const google_oauth = @import("google_oauth.zig");
 const google_session = @import("google_session.zig");
 const grok_oauth = @import("grok_oauth.zig");
@@ -70,6 +71,7 @@ pub const CatalogAuthenticatedSource = enum {
     grok_subscription,
     gemini_api_key,
     google_subscription,
+    opencode_api_key,
 
     fn credentialSource(self: CatalogAuthenticatedSource) Source {
         return switch (self) {
@@ -81,6 +83,7 @@ pub const CatalogAuthenticatedSource = enum {
             .grok_subscription => .grok_subscription,
             .gemini_api_key => .gemini_api_key,
             .google_subscription => .google_subscription,
+            .opencode_api_key => .opencode_api_key,
         };
     }
 };
@@ -131,7 +134,8 @@ pub const CatalogAccess = union(enum) {
                 access.source == .chatgpt_subscription or
                 access.source == .grok_subscription or
                 access.source == .gemini_api_key or
-                access.source == .google_subscription)
+                access.source == .google_subscription or
+                access.source == .opencode_api_key)
                 null
             else
                 .{
@@ -245,6 +249,7 @@ pub fn catalogAccessForCredentialAndAccount(
         .grok_subscription => .grok_subscription,
         .gemini_api_key => .gemini_api_key,
         .google_subscription => .google_subscription,
+        .opencode_api_key => .opencode_api_key,
         .host_managed => unreachable,
         .configured => return .{ .public_only = .no_credential },
         .fx_login => blk: {
@@ -262,7 +267,8 @@ pub fn catalogAccessForCredentialAndAccount(
             .team_context = if (authenticated_source == .chatgpt_subscription or
                 authenticated_source == .grok_subscription or
                 authenticated_source == .gemini_api_key or
-                authenticated_source == .google_subscription)
+                authenticated_source == .google_subscription or
+                authenticated_source == .opencode_api_key)
                 null
             else
                 team_context,
@@ -477,7 +483,7 @@ pub fn resolveForProvider(
         transport,
         secret_store,
         mode,
-        if (preferred == .chatgpt_subscription or preferred == .grok_subscription or preferred == .gemini_api_key or preferred == .google_subscription) null else preferred,
+        if (preferred == .chatgpt_subscription or preferred == .grok_subscription or preferred == .gemini_api_key or preferred == .opencode_api_key or preferred == .google_subscription) null else preferred,
     );
 }
 
@@ -549,6 +555,7 @@ fn missingExplicitResolution(source: Source) Resolution {
         .chatgpt_subscription,
         .grok_subscription,
         .gemini_api_key,
+        .opencode_api_key,
         .google_subscription,
         .host_managed,
         .configured,
@@ -565,6 +572,7 @@ fn unavailableExplicitResolution(source: Source, err: anyerror) Resolution {
         .chatgpt_subscription,
         .grok_subscription,
         .gemini_api_key,
+        .opencode_api_key,
         .google_subscription,
         .host_managed,
         .configured,
@@ -616,6 +624,7 @@ fn loadPreferredSource(
         .ai_gateway_api_key,
         .stored_key,
         .gemini_api_key,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => loadSource(alloc, transport, secret_store, source),
@@ -636,6 +645,7 @@ pub fn loadSource(
         .chatgpt_subscription => loadChatGptCredential(alloc, transport, .if_needed),
         .grok_subscription => loadGrokCredential(alloc, transport, .if_needed),
         .gemini_api_key => loadGeminiApiKeyCredential(alloc),
+        .opencode_api_key => loadOpencodeApiKeyCredential(alloc),
         .google_subscription => loadGoogleCredential(alloc, transport, .if_needed),
         .host_managed, .configured => null,
     };
@@ -713,6 +723,21 @@ pub fn sourceExists(
                 break :blk false;
             },
         },
+        .opencode_api_key => blk: {
+            if (nonEmptyEnvValue("OPENCODE_API_KEY") != null) break :blk true;
+            break :blk switch (opencode_api_key.presence()) {
+                .present => true,
+                .missing => false,
+                .unavailable => {
+                    debug_trace.logf(
+                        "auth",
+                        "source probe failed source=opencode_api_key err=StoredKeyUnreadable",
+                        .{},
+                    );
+                    return error.StoredKeyUnreadable;
+                },
+            };
+        },
         .host_managed, .configured => false,
     };
 }
@@ -741,6 +766,10 @@ pub fn sourcePresence(
             .present
         else
             gemini_api_key.presence(),
+        .opencode_api_key => if (nonEmptyEnvValue("OPENCODE_API_KEY") != null)
+            .present
+        else
+            opencode_api_key.presence(),
         .google_subscription => google_session.presence(),
         .host_managed, .configured => .missing,
     };
@@ -765,6 +794,7 @@ pub fn requireSignInStorage(source: Source) error{CredentialStorageUnavailable}!
         .ai_gateway_api_key,
         .stored_key,
         .gemini_api_key,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => {},
@@ -798,6 +828,14 @@ fn loadGeminiApiKeyCredential(alloc: std.mem.Allocator) !?Credential {
     }
     const value = (try gemini_api_key.load(alloc)) orelse return null;
     return .{ .token = value, .source = .gemini_api_key };
+}
+
+fn loadOpencodeApiKeyCredential(alloc: std.mem.Allocator) !?Credential {
+    if (try loadEnvCredential(alloc, "OPENCODE_API_KEY", .opencode_api_key)) |env_credential| {
+        return env_credential;
+    }
+    const value = (try opencode_api_key.load(alloc)) orelse return null;
+    return .{ .token = value, .source = .opencode_api_key };
 }
 
 fn loadChatGptCredential(
@@ -913,7 +951,7 @@ pub fn loadStoredSource(alloc: std.mem.Allocator, source: Source) !?Credential {
         .chatgpt_subscription => loadStoredChatGptCredential(alloc),
         .grok_subscription => loadStoredGrokCredential(alloc),
         .google_subscription => loadStoredGoogleCredential(alloc),
-        .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => null,
+        .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .opencode_api_key, .host_managed, .configured => null,
     };
 }
 
@@ -1240,6 +1278,7 @@ pub fn sourceLabel(source: Source) []const u8 {
         .chatgpt_subscription => "Codex subscription",
         .grok_subscription => "Grok subscription",
         .gemini_api_key => "Gemini API key",
+        .opencode_api_key => "OpenCode API key",
         .google_subscription => "Google AI Pro or Ultra plan",
         .host_managed => "host managed",
         .configured => "configured provider",
@@ -1253,6 +1292,7 @@ pub fn sourceRefreshable(source: Source) bool {
         .ai_gateway_api_key,
         .stored_key,
         .gemini_api_key,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => false,
@@ -2408,6 +2448,56 @@ test "gemini api key prefers GEMINI_API_KEY env over stored key and stays isolat
         try std.testing.expectEqualStrings("env-gemini-key", access.authorizationCredential().?);
         try std.testing.expect(access.teamContext() == null);
         try std.testing.expect(access.accountId() == null);
+        try std.testing.expect(access.publicFallbackAfterRejection() == null);
+    }
+}
+
+test "opencode api key prefers OPENCODE_API_KEY env over stored key and stays isolated from the other providers" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "");
+    defer alloc.free(home);
+
+    {
+        const env = try CredentialTestEnv.install(alloc, &.{.{ "HOME", home }});
+        defer env.deinit();
+
+        try std.testing.expectEqualStrings("OpenCode API key", sourceLabel(.opencode_api_key));
+        try std.testing.expect(!sourceRefreshable(.opencode_api_key));
+        try std.testing.expect(!(try sourceExists(alloc, host.unavailable_secret_store, .opencode_api_key)));
+        try std.testing.expectEqual(host.SecretStorePresence.missing, sourcePresence(host.unavailable_secret_store, .opencode_api_key));
+        // A saved OpenCode key is not a Gemini or Gateway credential.
+        try std.testing.expect(!(try sourceExists(alloc, host.unavailable_secret_store, .gemini_api_key)));
+
+        try opencode_api_key.save(alloc, "oc_sk_stored-key");
+        try std.testing.expect(try sourceExists(alloc, host.unavailable_secret_store, .opencode_api_key));
+        try std.testing.expectEqual(host.SecretStorePresence.present, sourcePresence(host.unavailable_secret_store, .opencode_api_key));
+
+        var resolved_stored = try resolveForProvider(alloc, oauth_transport.unavailable_provider, host.unavailable_secret_store, .refresh_if_needed, .opencode, null);
+        defer if (resolved_stored.credential) |*credential| credential.deinit(alloc);
+        try std.testing.expectEqual(Source.opencode_api_key, resolved_stored.credential.?.source);
+        try std.testing.expectEqualStrings("oc_sk_stored-key", resolved_stored.credential.?.token);
+
+        var gateway_res = try resolveForProvider(alloc, oauth_transport.unavailable_provider, host.unavailable_secret_store, .refresh_if_needed, .gateway, .opencode_api_key);
+        defer if (gateway_res.credential) |*credential| credential.deinit(alloc);
+        try std.testing.expect(gateway_res.credential == null);
+    }
+
+    {
+        const env = try CredentialTestEnv.install(alloc, &.{
+            .{ "HOME", home },
+            .{ "OPENCODE_API_KEY", "oc_sk_env-key" },
+        });
+        defer env.deinit();
+
+        var resolved_env = try resolveForProvider(alloc, oauth_transport.unavailable_provider, host.unavailable_secret_store, .refresh_if_needed, .opencode, null);
+        defer if (resolved_env.credential) |*credential| credential.deinit(alloc);
+        try std.testing.expectEqual(Source.opencode_api_key, resolved_env.credential.?.source);
+        try std.testing.expectEqualStrings("oc_sk_env-key", resolved_env.credential.?.token);
+
+        const access = catalogAccessForCredentialAndAccount(.opencode_api_key, "oc_sk_env-key", "team_123", null);
+        try std.testing.expectEqual(Source.opencode_api_key, access.credentialSource().?);
         try std.testing.expect(access.publicFallbackAfterRejection() == null);
     }
 }

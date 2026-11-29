@@ -133,6 +133,7 @@ pub fn providerMethods(id: model_provider.ProviderId) []const Method {
     return switch (id) {
         .gateway => &.{ .oauth, .api_key },
         .google => &.{ .plan, .api_key },
+        .opencode => &.{.api_key},
         .codex, .grok, .configured => &.{},
     };
 }
@@ -143,7 +144,7 @@ pub fn methodMatchesSource(method: Method, source: types.CredentialSource) bool 
     return switch (method) {
         .oauth => source == .fx_login or source == .vercel_oidc_token,
         .plan => source == .google_subscription,
-        .api_key => source == .ai_gateway_api_key or source == .stored_key or source == .gemini_api_key,
+        .api_key => source == .ai_gateway_api_key or source == .stored_key or source == .gemini_api_key or source == .opencode_api_key,
     };
 }
 
@@ -162,6 +163,7 @@ test "provider options expose the catalog slugs the composer accepts" {
 test "gateway and google expose method columns while direct subscription providers do not" {
     try std.testing.expectEqual(@as(usize, 2), providerMethods(.gateway).len);
     try std.testing.expectEqualSlices(Method, &.{ .plan, .api_key }, providerMethods(.google));
+    try std.testing.expectEqualSlices(Method, &.{.api_key}, providerMethods(.opencode));
     try std.testing.expectEqual(@as(usize, 0), providerMethods(.codex).len);
     try std.testing.expectEqual(@as(usize, 0), providerMethods(.grok).len);
 }
@@ -190,6 +192,7 @@ test "method ownership of credential sources is disjoint" {
     try std.testing.expect(methodMatchesSource(.plan, .google_subscription));
     try std.testing.expect(methodMatchesSource(.api_key, .stored_key));
     try std.testing.expect(methodMatchesSource(.api_key, .gemini_api_key));
+    try std.testing.expect(methodMatchesSource(.api_key, .opencode_api_key));
     try std.testing.expect(!methodMatchesSource(.oauth, .stored_key));
     try std.testing.expect(!methodMatchesSource(.oauth, .gemini_api_key));
     try std.testing.expect(!methodMatchesSource(.oauth, .google_subscription));
@@ -197,6 +200,8 @@ test "method ownership of credential sources is disjoint" {
     try std.testing.expect(!methodMatchesSource(.plan, .fx_login));
     try std.testing.expect(!methodMatchesSource(.api_key, .fx_login));
     try std.testing.expect(!methodMatchesSource(.api_key, .google_subscription));
+    try std.testing.expect(!methodMatchesSource(.oauth, .opencode_api_key));
+    try std.testing.expect(!methodMatchesSource(.plan, .opencode_api_key));
 }
 
 test "key field shows a placeholder when empty and one bullet per byte" {

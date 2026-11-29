@@ -2498,7 +2498,7 @@ const App = struct {
     }
 
     pub fn providerSet(self: *const App) provider_set.Set {
-        if (self.provider_selection.model_requests_blocked) return .{ .gateway = .{}, .codex = .{}, .grok = .{}, .google = .{} };
+        if (self.provider_selection.model_requests_blocked) return .{ .gateway = .{}, .codex = .{}, .grok = .{}, .google = .{}, .opencode = .{} };
         if (comptime host_target.is_wasm) {
             return provider_set.gateway_only(.{
                 .capabilities = .{
@@ -2532,6 +2532,7 @@ const App = struct {
             providers.codex.permission_reviewer = null;
             providers.grok.permission_reviewer = null;
             providers.google.permission_reviewer = null;
+            providers.opencode.permission_reviewer = null;
         }
         return providers;
     }

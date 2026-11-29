@@ -51,6 +51,16 @@ pub const entries = [_]Entry{
         .subscription = false,
         .login_source = .gemini_api_key,
     },
+    .{
+        .id = .opencode,
+        .slug = "opencode",
+        .aliases = &.{ "opencode-go", "zen" },
+        .name = "OpenCode Go",
+        .route_name = "OpenCode Go",
+        .description = "OpenCode Go or Go Plus subscription, or a Console API key",
+        .subscription = false,
+        .login_source = .opencode_api_key,
+    },
 };
 
 pub fn parse(value: []const u8) ?model_provider.ProviderId {
@@ -100,4 +110,12 @@ test "auth provider catalog uses the model provider identity and explicit aliase
     try std.testing.expectEqualStrings("Google AI Pro or Ultra plan, or Gemini API key", google.description);
     try std.testing.expect(!google.subscription);
     try std.testing.expectEqual(types.CredentialSource.gemini_api_key, google.login_source);
+    const opencode = find(.opencode);
+    try std.testing.expectEqualStrings("opencode", opencode.slug);
+    try std.testing.expectEqualStrings("OpenCode Go", opencode.name);
+    try std.testing.expectEqualStrings("OpenCode Go", opencode.route_name);
+    try std.testing.expect(!opencode.subscription);
+    try std.testing.expectEqual(types.CredentialSource.opencode_api_key, opencode.login_source);
+    try std.testing.expectEqual(model_provider.ProviderId.opencode, parse("opencode").?);
+    try std.testing.expectEqual(model_provider.ProviderId.opencode, parse("zen").?);
 }
