@@ -42,7 +42,7 @@ const token_pass_memory = @import("../gateway/token_pass_memory.zig");
 const token_pass_check = @import("../app/token_pass_check.zig");
 const model_capabilities = @import("../config/model_capabilities.zig");
 const provider_set = @import("../gateway/provider_set.zig");
-const opencode_zen = @import("../../gateway/opencode_zen.zig");
+const opencode_go = @import("../../gateway/opencode_go.zig");
 const execution_process_provider = @import("../execution/process_provider.zig");
 const github_publish = @import("../github/github_publish.zig");
 const github_workflows = @import("../github/github_workflows.zig");
@@ -7393,7 +7393,7 @@ test "login opencode saves a pasted OpenCode key and selects the provider" {
     defer capture.deinit();
     var cfg = testConfig();
     cfg.secret_store = capture.secretStore();
-    cfg.provider_set.opencode = opencode_zen.provider_bundle;
+    cfg.provider_set.opencode = opencode_go.provider_bundle;
 
     const result = try runIfRequestedWithDeps(
         alloc,
@@ -7427,7 +7427,7 @@ test "login opencode --api-key is the same paste flow" {
     defer capture.deinit();
     var cfg = testConfig();
     cfg.secret_store = capture.secretStore();
-    cfg.provider_set.opencode = opencode_zen.provider_bundle;
+    cfg.provider_set.opencode = opencode_go.provider_bundle;
 
     const result = try runIfRequestedWithDeps(
         alloc,

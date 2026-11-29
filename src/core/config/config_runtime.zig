@@ -16,7 +16,7 @@ const settings_keys = @import("settings_keys.zig");
 const project_config = @import("../mcp/project_config.zig");
 const model_provider = @import("model_provider.zig");
 const google_gemini_models = @import("../../gateway/google_gemini_models.zig");
-const opencode_zen = @import("../../gateway/opencode_zen.zig");
+const opencode_go = @import("../../gateway/opencode_go.zig");
 const model_preferences = @import("model_preferences.zig");
 const configured_provider = @import("configured_provider.zig");
 const update_target = @import("../upgrade/update_target.zig");
@@ -404,7 +404,7 @@ pub fn selectProviderModel(
         .codex => run_model orelse return error.CodexModelNotSelected,
         .grok => run_model orelse return error.GrokModelNotSelected,
         .google => run_model orelse google_gemini_models.default_model,
-        .opencode => run_model orelse opencode_zen.default_model,
+        .opencode => run_model orelse opencode_go.default_model,
         .configured => run_model orelse return error.ConfiguredModelNotSelected,
     };
     return .{ .provider = provider, .model = model };

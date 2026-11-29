@@ -146,7 +146,7 @@ fn commandConnection(definition: *const definitions.Definition) command_auth.Con
 
 /// Whether `definition` may carry a credential from `source`. A settings
 /// connection takes only its own `.configured` slot; a built-in provider that
-/// reuses a connection definition for transport, such as OpenCode Zen,
+/// reuses a connection definition for transport, such as OpenCode Go,
 /// authorizes its own credential source through the provider catalog.
 fn credentialAuthorized(definition: *const definitions.Definition, source: ?types.CredentialSource) bool {
     const selected = source orelse return false;
@@ -245,7 +245,17 @@ fn post(
     defer if (authorization) |value| secret.zeroAndFree(alloc, value);
     var uri = try std.Uri.parse(url);
     uri.scheme = if (std.ascii.eqlIgnoreCase(uri.scheme, "https")) "https" else if (std.ascii.eqlIgnoreCase(uri.scheme, "http")) "http" else return error.UnsupportedUriScheme;
-    const extra = try std.mem.concat(alloc, std.http.Header, &.{ &.{.{ .name = "accept", .value = "text/event-stream" }}, headers.list });
+    var extra_buf: [3]std.http.Header = undefined;
+    var extra_len: usize = 0;
+    extra_buf[extra_len] = .{ .name = "accept", .value = "text/event-stream" };
+    extra_len += 1;
+    if (request.session_id) |session_id| {
+        if (std.mem.eql(u8, definition.id, "opencode")) {
+            extra_buf[extra_len] = .{ .name = "x-opencode-session", .value = session_id };
+            extra_len += 1;
+        }
+    }
+    const extra = try std.mem.concat(alloc, std.http.Header, &.{ extra_buf[0..extra_len], headers.list });
     defer alloc.free(extra);
     try request.admission.admit();
     const timeouts = definition.timeouts;

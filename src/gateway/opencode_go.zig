@@ -1,5 +1,5 @@
-//! The OpenCode Go provider. OpenCode Zen speaks the OpenAI Chat Completions
-//! protocol at `https://opencode.ai/zen/v1`, so transport reuses the
+//! The OpenCode Go provider. OpenCode Go speaks the OpenAI Chat Completions
+//! protocol at `https://opencode.ai/inference/go/v1`, so transport reuses the
 //! connection adapter (`chat_completions.zig`) with a fixed definition while
 //! the credential stays in fx's own `opencode_api_key` slot. The model list
 //! comes from the server's `GET /v1/models` with the person's key, falling
@@ -20,27 +20,28 @@ const transport = @import("configured_transport.zig");
 
 const Allocator = std.mem.Allocator;
 
-/// A model the Zen table names that changes rarely enough to title sessions.
-pub const title_model = "grok-code-fast-1";
+/// A model the Go table names that changes rarely enough to title sessions.
+pub const title_model = "glm-5.3-flash";
 /// The model fx selects before the server's list names one.
-pub const default_model = "grok-code-fast-1";
+pub const default_model = "glm-5.3-flash";
 
 /// The fixed transport definition. `auth.bearer` names the environment
 /// variable hosts without fx's credential store read; requests built here
 /// carry the resolved `opencode_api_key` credential instead.
-const zen_definition = definitions.Definition{
+const go_definition = definitions.Definition{
     .id = "opencode",
     .protocol = .@"openai-chat-completions",
-    .base_url = "https://opencode.ai/zen/v1",
+    .base_url = "https://opencode.ai/inference/go/v1",
     .auth = .{ .bearer = "OPENCODE_API_KEY" },
     .title_model = title_model,
     .model_metadata = &.{
         .{ .id = default_model },
-        .{ .id = "big-pickle" },
+        .{ .id = "minimax-m3.1-flash" },
+        .{ .id = "kimi-k3" },
     },
 };
 
-const base_bundle = chat_completions.bundle(&zen_definition);
+const base_bundle = chat_completions.bundle(&go_definition);
 
 pub const provider_bundle = provider_set.Bundle{
     .presentation = provider_catalog.find(.opencode),
@@ -95,7 +96,7 @@ fn loadModels(alloc: Allocator, cancel_flag: ?*std.atomic.Value(bool)) Allocator
     if (credential) |held| {
         var owned = held;
         defer owned.deinit(alloc);
-        var result = transport.fetchModelIdsWithToken(alloc, &zen_definition, cancel_flag, owned.token) catch |err| return err;
+        var result = transport.fetchModelIdsWithToken(alloc, &go_definition, cancel_flag, owned.token) catch |err| return err;
         defer if (result == .ids) transport.freeIds(alloc, &result.ids);
         switch (result) {
             .failure => |failure| debug_trace.logf("gateway", "event=opencode_models_unavailable reason={t}", .{failure}),
@@ -107,9 +108,9 @@ fn loadModels(alloc: Allocator, cancel_flag: ?*std.atomic.Value(bool)) Allocator
     }
     // The declared table stands in when the server's list cannot be read
     // (`tests/tla/configured_provider/ConfiguredCatalog.tla` FallbackIsDeclared),
-    // so signing in and switching never wait on a reachable Zen.
+    // so signing in and switching never wait on a reachable Go endpoint.
     if (!served) {
-        for (zen_definition.model_metadata) |declared| try appendEntry(alloc, &entries, declared.id);
+        for (go_definition.model_metadata) |declared| try appendEntry(alloc, &entries, declared.id);
     }
     return .{ .entries = entries };
 }
@@ -141,28 +142,28 @@ fn fetchCliCatalog(_: ?*anyopaque, alloc: Allocator, input: gateway_provider.Cli
     return .{ .loaded = .{ .ids = ids, .provenance = provenance, .notice = null } };
 }
 
-test "zen definition keeps fx-owned request fields and names the env bearer" {
-    try std.testing.expectEqualStrings("https://opencode.ai/zen/v1", zen_definition.base_url);
-    try std.testing.expectEqualStrings("OPENCODE_API_KEY", zen_definition.auth.bearer);
-    const url = try zen_definition.request_url(std.testing.allocator);
+test "go definition keeps fx-owned request fields and names the env bearer" {
+    try std.testing.expectEqualStrings("https://opencode.ai/inference/go/v1", go_definition.base_url);
+    try std.testing.expectEqualStrings("OPENCODE_API_KEY", go_definition.auth.bearer);
+    const url = try go_definition.request_url(std.testing.allocator);
     defer std.testing.allocator.free(url);
-    try std.testing.expectEqualStrings("https://opencode.ai/zen/v1/chat/completions", url);
-    const url_models = try zen_definition.models_url(std.testing.allocator);
+    try std.testing.expectEqualStrings("https://opencode.ai/inference/go/v1/chat/completions", url);
+    const url_models = try go_definition.models_url(std.testing.allocator);
     defer std.testing.allocator.free(url_models);
-    try std.testing.expectEqualStrings("https://opencode.ai/zen/v1/models", url_models);
+    try std.testing.expectEqualStrings("https://opencode.ai/inference/go/v1/models", url_models);
 }
 
-test "the zen transport builds a chat completions body bound to the opencode provider" {
+test "the go transport builds a chat completions body bound to the opencode provider" {
     const alloc = std.testing.allocator;
     const request: streams.RequestData = .{
-        .model = "grok-code-fast-1",
+        .model = "glm-5.3-flash",
         .instructions = &.{.{ .role = .system, .content = "instructions" }},
         .messages = &.{.{ .role = .user, .content = "hello" }},
         .tool_choice = .auto,
         .provider_options = .{},
     };
-    const body = try chat_completions.build_for(&zen_definition, alloc, request);
+    const body = try chat_completions.build_for(&go_definition, alloc, request);
     defer alloc.free(body);
-    try std.testing.expect(std.mem.find(u8, body, "\"model\":\"grok-code-fast-1\"") != null);
+    try std.testing.expect(std.mem.find(u8, body, "\"model\":\"glm-5.3-flash\"") != null);
     try std.testing.expect(std.mem.find(u8, body, "\"messages\"") != null);
 }

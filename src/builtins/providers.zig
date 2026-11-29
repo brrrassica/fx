@@ -9,7 +9,7 @@ const xai_grok_permission_reviewer = @import("../gateway/xai_grok_permission_rev
 const google_gemini = @import("../gateway/google_gemini.zig");
 const google_gemini_models = @import("../gateway/google_gemini_models.zig");
 const google_gemini_permission_reviewer = @import("../gateway/google_gemini_permission_reviewer.zig");
-const opencode_zen = @import("../gateway/opencode_zen.zig");
+const opencode_go = @import("../gateway/opencode_go.zig");
 const provider_catalog = @import("../core/auth/provider_catalog.zig");
 const chat_completions = @import("../gateway/chat_completions.zig");
 const configured_provider = @import("../core/config/configured_provider.zig");
@@ -49,7 +49,7 @@ pub const native = provider_set.Set{
         .model_catalog = google_gemini_models.model_catalog_provider,
         .permission_reviewer = google_gemini_permission_reviewer.provider,
     },
-    .opencode = opencode_zen.provider_bundle,
+    .opencode = opencode_go.provider_bundle,
 };
 
 test "only the gateway and Codex catalogs are authoritative for subagent overrides" {
