@@ -8,6 +8,7 @@ pub const ProviderId = union(enum) {
     codex,
     grok,
     google,
+    opencode,
     configured: struct {
         bytes: [configured_provider.max_id_bytes]u8 = @splat(0),
         len: u8,
@@ -21,6 +22,7 @@ pub const ProviderId = union(enum) {
             .codex => "codex",
             .grok => "grok",
             .google => "google",
+            .opencode => "opencode",
             .configured => |*value| value.bytes[0..value.len],
         };
     }
@@ -119,6 +121,7 @@ pub fn parse(value: []const u8) ?ProviderId {
     if (std.ascii.eqlIgnoreCase(value, "codex")) return .codex;
     if (std.ascii.eqlIgnoreCase(value, "grok")) return .grok;
     if (std.ascii.eqlIgnoreCase(value, "google")) return .google;
+    if (std.ascii.eqlIgnoreCase(value, "opencode")) return .opencode;
     configured_provider.validate_id(value) catch return null;
     return configured_with_name(value);
 }
@@ -151,11 +154,12 @@ pub fn authorizesCredential(provider: ProviderId, source: ?types.CredentialSourc
     const selected = source orelse return false;
     if (selected == .host_managed) return true;
     return switch (provider) {
-        .gateway => selected != .chatgpt_subscription and selected != .grok_subscription and selected != .gemini_api_key and selected != .google_subscription and selected != .configured,
+        .gateway => selected != .chatgpt_subscription and selected != .grok_subscription and selected != .gemini_api_key and selected != .google_subscription and selected != .opencode_api_key and selected != .configured,
         .configured => selected == .configured,
         .codex => selected == .chatgpt_subscription,
         .grok => selected == .grok_subscription,
         .google => selected == .gemini_api_key or selected == .google_subscription,
+        .opencode => selected == .opencode_api_key,
     };
 }
 
@@ -178,6 +182,11 @@ test "explicit providers authorize only their own credential origins" {
     try std.testing.expect(!authorizesCredential(.google, null));
     try std.testing.expect(!authorizesCredential(.gateway, .gemini_api_key));
     try std.testing.expect(!authorizesCredential(.gateway, .google_subscription));
+    try std.testing.expect(authorizesCredential(.opencode, .opencode_api_key));
+    try std.testing.expect(!authorizesCredential(.opencode, .ai_gateway_api_key));
+    try std.testing.expect(!authorizesCredential(.opencode, .gemini_api_key));
+    try std.testing.expect(!authorizesCredential(.opencode, null));
+    try std.testing.expect(!authorizesCredential(.gateway, .opencode_api_key));
 }
 
 test "configured provider identity serializes its binding and rejects rebinding" {
@@ -248,7 +257,9 @@ test "provider parsing recognizes builtins and validated configured names" {
     try std.testing.expectEqual(ProviderId.grok, parse("GROK").?);
     try std.testing.expectEqual(ProviderId.google, parse("google").?);
     try std.testing.expectEqual(ProviderId.google, parse("GOOGLE").?);
-    try std.testing.expectEqualStrings("google", ProviderId.label(&.google));
+    try std.testing.expectEqual(ProviderId.opencode, parse("opencode").?);
+    try std.testing.expectEqual(ProviderId.opencode, parse("OPENCODE").?);
+    try std.testing.expectEqualStrings("opencode", ProviderId.label(&.opencode));
     try std.testing.expect(parse("openai-codex").? == .configured);
     try std.testing.expect(parse("bad/name") == null);
     try std.testing.expect(parse("") == null);

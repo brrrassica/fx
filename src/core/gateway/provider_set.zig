@@ -67,6 +67,7 @@ pub const Set = struct {
     codex: Bundle,
     grok: Bundle,
     google: Bundle,
+    opencode: Bundle = .{},
     definitions: []const @import("../config/configured_provider.zig").Definition = &.{},
     /// Builds a configured provider's bundle; `configured_context` is passed through.
     configured_fn: ?*const fn (?*anyopaque, *const @import("../config/configured_provider.zig").Definition) Bundle = null,
@@ -78,6 +79,7 @@ pub const Set = struct {
             .codex => self.codex,
             .grok => self.grok,
             .google => self.google,
+            .opencode => self.opencode,
             .configured => blk: {
                 const factory = self.configured_fn orelse break :blk .{};
                 const registry = @import("../config/configured_provider.zig").Registry{ .definitions = self.definitions };
@@ -94,6 +96,7 @@ pub fn gateway_only(gateway: Bundle) Set {
         .codex = .{},
         .grok = .{},
         .google = .{},
+        .opencode = .{},
     };
 }
 

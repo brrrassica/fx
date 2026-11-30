@@ -42,6 +42,7 @@ const token_pass_memory = @import("../gateway/token_pass_memory.zig");
 const token_pass_check = @import("../app/token_pass_check.zig");
 const model_capabilities = @import("../config/model_capabilities.zig");
 const provider_set = @import("../gateway/provider_set.zig");
+const opencode_go = @import("../../gateway/opencode_go.zig");
 const execution_process_provider = @import("../execution/process_provider.zig");
 const github_publish = @import("../github/github_publish.zig");
 const github_workflows = @import("../github/github_workflows.zig");
@@ -53,6 +54,7 @@ const oauth_transport = @import("../auth/oauth_transport.zig");
 const provider_catalog = @import("../auth/provider_catalog.zig");
 const provider_picker_catalog = @import("../auth/provider_picker_catalog.zig");
 const gemini_api_key = @import("../auth/gemini_api_key.zig");
+const opencode_api_key = @import("../auth/opencode_api_key.zig");
 const google_gemini_models = @import("../../gateway/google_gemini_models.zig");
 const secret = @import("../auth/secret.zig");
 const output_contracts = @import("../output/output_contracts.zig");
@@ -346,7 +348,7 @@ fn parseLoginArgs(rest: []const [:0]const u8) error{ InvalidLoginProviderArgs, A
         parsed.provider = provider_catalog.parse(name) orelse return error.InvalidLoginProviderArgs;
     }
     const provider = parsed.provider orelse .gateway;
-    if (parsed.api_key and provider != .gateway and provider != .google) return error.ApiKeyNeedsVercelOrGoogle;
+    if (parsed.api_key and provider != .gateway and provider != .google and provider != .opencode) return error.ApiKeyNeedsVercelOrGoogle;
     return parsed;
 }
 
@@ -579,6 +581,7 @@ const RunDeps = struct {
     setup_terminal_available: SetupTerminalAvailableFn = setupTerminalAvailableDefault,
     pick_login_provider: PickLoginProviderFn = pickLoginProviderDefault,
     store_gemini_interactive: StoreGeminiInteractiveFn = storeGeminiInteractiveDefault,
+    store_opencode_interactive: StoreGeminiInteractiveFn = storeOpencodeInteractiveDefault,
     stdout_is_tty: ?bool = null,
 };
 
@@ -1454,6 +1457,7 @@ fn runProviderLogin(alloc: Allocator, cfg: Config, provider: model_provider.Prov
         .codex => try chatgpt_oauth.runLogin(alloc, cfg.gateway_provider.oauth_transport, cfg.url_opener),
         .grok => try grok_oauth.runLogin(alloc, cfg.gateway_provider.oauth_transport, cfg.url_opener),
         .google => return error.GoogleLoginUsesDedicatedRunner,
+        .opencode => return error.OpencodeLoginUsesDedicatedRunner,
         .configured => return error.ConfiguredProviderUsesEnvironmentAuth,
     }
 }
@@ -1551,6 +1555,7 @@ fn activateProviderSelectionFallible(
             .codex => "Codex is already selected.\n",
             .grok => "Grok is already selected.\n",
             .google => "Google is already selected.\n",
+            .opencode => "OpenCode is already selected.\n",
             .configured => "Configured provider is already selected.\n",
         });
         return true;
@@ -1586,6 +1591,7 @@ fn activateProviderSelectionFallible(
                 .codex => "Codex credential is unavailable",
                 .grok => "Grok credential is unavailable",
                 .google => "configure a Google credential first: run fx login google --api-key, or set GEMINI_API_KEY",
+                .opencode => "configure an OpenCode credential first: run fx login opencode --api-key, or set OPENCODE_API_KEY",
                 .gateway => "configure a Gateway credential first",
                 .configured => "configure the connection's auth in ~/.fx/settings.json first",
             },
@@ -1597,6 +1603,7 @@ fn activateProviderSelectionFallible(
             .codex => "Codex model catalog is unavailable",
             .grok => "Grok model catalog is unavailable",
             .google => "Google model catalog is unavailable",
+            .opencode => "OpenCode model catalog is unavailable",
             .gateway => "Gateway model catalog is unavailable",
             .configured => "Configured model catalog is unavailable",
         });
@@ -1733,6 +1740,7 @@ fn activateProviderSelectionFallible(
     if (performed_login) |provider| switch (provider) {
         .codex => try writeStdout(deps, "Signed in with Codex.\n"),
         .grok => try writeStdout(deps, "Signed in with Grok.\n"),
+        .opencode => try writeStdout(deps, "Signed in with OpenCode.\n"),
         .gateway, .google, .configured => {},
     };
     if (caller == .provider_command) {
@@ -1741,6 +1749,7 @@ fn activateProviderSelectionFallible(
             .codex => "Provider set to Codex.\n",
             .grok => "Provider set to Grok.\n",
             .google => "Provider set to Google.\n",
+            .opencode => "Provider set to OpenCode.\n",
             .configured => "Provider set to configured connection.\n",
         });
     }
@@ -1939,10 +1948,10 @@ fn runNonInteractiveWithDeps(
         .login => |rest| {
             const login_args = parseLoginArgs(rest) catch |err| {
                 switch (err) {
-                    error.ApiKeyNeedsVercelOrGoogle => try writeStderr(deps, "fx login: --api-key works only with vercel or google\n"),
+                    error.ApiKeyNeedsVercelOrGoogle => try writeStderr(deps, "fx login: --api-key works only with vercel, google, or opencode\n"),
                     error.InvalidLoginProviderArgs => {
                         try writeFlagFailure(alloc, deps, .login, rest);
-                        try writeStderr(deps, "usage: fx login [vercel|codex|grok|google] [--api-key]\n");
+                        try writeStderr(deps, "usage: fx login [vercel|codex|grok|google|opencode] [--api-key]\n");
                     },
                 }
                 return usage_failure;
@@ -1955,6 +1964,15 @@ fn runNonInteractiveWithDeps(
                 try writeStderr(deps, "fx login: no provider selected\n");
                 return .handled_failure;
             };
+            if (login_provider == .opencode) {
+                // OpenCode Go signs in with the Console API key; there is no
+                // browser flow for fx to drive.
+                const saved = try runOpencodePasteSetup(alloc, deps, "fx login opencode");
+                if (!saved) return .handled_failure;
+                if (!try activateProviderSelection(alloc, cfg, deps, .opencode, .provider_login, null, null)) return .handled_failure;
+                try writeStdout(deps, "Signed in with OpenCode.\n");
+                return .handled_success;
+            }
             if (login_args.api_key) {
                 const saved = if (login_provider == .google)
                     try runGeminiPasteSetup(alloc, deps, "fx login google")
@@ -1996,7 +2014,7 @@ fn runNonInteractiveWithDeps(
                 },
                 .codex => try writeStdout(deps, "Signed in with Codex.\n"),
                 .grok => try writeStdout(deps, "Signed in with Grok.\n"),
-                .google => unreachable,
+                .google, .opencode => unreachable,
                 .configured => try writeStdout(deps, "Custom connections configure auth in ~/.fx/settings.json.\n"),
             }
             return .handled_success;
@@ -2076,6 +2094,15 @@ fn runNonInteractiveWithDeps(
                         break :result .handled_failure;
                     },
                 };
+            }
+            if (login_provider == .opencode) {
+                const key_deleted = opencode_api_key.delete(alloc) catch {
+                    try writeStderr(deps, "fx logout: failed to durably remove saved OpenCode API key\n");
+                    return .handled_failure;
+                };
+                if (key_deleted) try writeStdout(deps, "Signed out of OpenCode.\n");
+                if (!key_deleted) try writeStdout(deps, "No OpenCode API key found.\n");
+                return .handled_success;
             }
             if (login_provider == .google) return runGoogleLogout(alloc, cfg, deps, logout_args.disconnect);
             const wait_line: LogoutWaitLine = .{ .deps = deps, .text = LogoutWaitLine.fx_login };
@@ -2327,6 +2354,7 @@ fn runNonInteractiveWithDeps(
                     .codex => "fx models: Codex model catalog is unavailable\n",
                     .grok => "fx models: Grok model catalog is unavailable\n",
                     .google => "fx models: Google model catalog is unavailable\n",
+                    .opencode => "fx models: OpenCode model catalog is unavailable\n",
                     .configured => "fx models: Configured model catalog is unavailable\n",
                 });
                 return .handled_failure;
@@ -3021,6 +3049,51 @@ fn promptYesNoConsentRetry(deps: RunDeps) bool {
 
 fn storeGeminiInteractiveDefault(_: ?*anyopaque) host.SecretStoreWriteError!bool {
     return gemini_api_key.storeInteractive();
+}
+
+fn storeOpencodeInteractiveDefault(_: ?*anyopaque) host.SecretStoreWriteError!bool {
+    return opencode_api_key.storeInteractive();
+}
+
+/// Reads an OpenCode Console API key with the same choice as the Gemini
+/// paste: the Keychain prompt when it stores the key, otherwise the hidden
+/// input here.
+fn runOpencodePasteSetup(alloc: Allocator, deps: RunDeps, command: []const u8) !bool {
+    if (!deps.setup_terminal_available(deps.setup_ctx)) {
+        try writePasteFailure(alloc, deps, command, "an interactive terminal is required to paste an API key");
+        return false;
+    }
+
+    try writeStderr(deps, "Paste OpenCode API key (input hidden): ");
+    const stored_interactively = deps.store_opencode_interactive(deps.setup_ctx) catch {
+        try writeStderr(deps, "\n");
+        try writePasteFailure(alloc, deps, command, "API key was not saved");
+        return false;
+    };
+    if (!stored_interactively) {
+        const key = deps.read_masked_key(
+            deps.setup_ctx,
+            alloc,
+            deps.write_stderr,
+            deps.stderr_ctx,
+        ) catch {
+            try writeStderr(deps, "\n");
+            try writePasteFailure(alloc, deps, command, "API key was not saved");
+            return false;
+        };
+        defer secret.zeroAndFree(alloc, key);
+        try writeStderr(deps, "\n");
+        opencode_api_key.save(alloc, key) catch {
+            try writePasteFailure(alloc, deps, command, "API key was not saved");
+            return false;
+        };
+    }
+
+    const label = if (stored_interactively) opencode_api_key.keychain_label else opencode_api_key.backendLabel();
+    const message = try alloc.print("Saved OpenCode API key to {s}.\n", .{label});
+    defer alloc.free(message);
+    try writeStdout(deps, message);
+    return true;
 }
 
 /// Reads a Gemini API key with the same choice as the AI Gateway paste: the
@@ -7554,6 +7627,98 @@ test "login google --api-key saves a pasted Gemini key with hidden input" {
     try std.testing.expectEqualStrings("paste-only-test-key", saved);
 }
 
+test "login opencode saves a pasted OpenCode key and selects the provider" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, ".");
+    defer alloc.free(home);
+    var environ = std.process.Environ.Map.init(alloc);
+    defer environ.deinit();
+    try putGeminiTestHome(&environ, home);
+    defer io_mod.resetEnvironForTest();
+
+    var capture = CaptureOutput.init(alloc);
+    defer capture.deinit();
+    var cfg = testConfig();
+    cfg.secret_store = capture.secretStore();
+    cfg.provider_set.opencode = opencode_go.provider_bundle;
+
+    const result = try runIfRequestedWithDeps(
+        alloc,
+        &.{ @constCast("login"), @constCast("opencode") },
+        cfg,
+        capture.deps(),
+    );
+
+    try std.testing.expectEqual(RunResult.handled_success, result);
+    try std.testing.expectEqual(@as(usize, 1), capture.setup_read_calls);
+    try std.testing.expect(std.mem.find(u8, capture.stderr.written(), "Paste OpenCode API key (input hidden): ") != null);
+    try std.testing.expect(std.mem.find(u8, capture.stdout.written(), "Saved OpenCode API key to profile file.") != null);
+    try std.testing.expect(std.mem.find(u8, capture.stdout.written(), "Signed in with OpenCode.") != null);
+    const saved = (try opencode_api_key.load(alloc)) orelse return error.TestUnexpectedMissingOpencodeKey;
+    defer secret.zeroAndFree(alloc, saved);
+    try std.testing.expectEqualStrings("paste-only-test-key", saved);
+}
+
+test "login opencode --api-key is the same paste flow" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, ".");
+    defer alloc.free(home);
+    var environ = std.process.Environ.Map.init(alloc);
+    defer environ.deinit();
+    try putGeminiTestHome(&environ, home);
+    defer io_mod.resetEnvironForTest();
+
+    var capture = CaptureOutput.init(alloc);
+    defer capture.deinit();
+    var cfg = testConfig();
+    cfg.secret_store = capture.secretStore();
+    cfg.provider_set.opencode = opencode_go.provider_bundle;
+
+    const result = try runIfRequestedWithDeps(
+        alloc,
+        &.{ @constCast("login"), @constCast("opencode"), @constCast("--api-key") },
+        cfg,
+        capture.deps(),
+    );
+
+    try std.testing.expectEqual(RunResult.handled_success, result);
+    try std.testing.expect(std.mem.find(u8, capture.stdout.written(), "Saved OpenCode API key to profile file.") != null);
+    try std.testing.expect(try opencode_api_key.delete(alloc));
+}
+
+test "logout opencode removes a saved OpenCode key" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, ".");
+    defer alloc.free(home);
+    var environ = std.process.Environ.Map.init(alloc);
+    defer environ.deinit();
+    try putGeminiTestHome(&environ, home);
+    defer io_mod.resetEnvironForTest();
+
+    var capture = CaptureOutput.init(alloc);
+    defer capture.deinit();
+    var cfg = testConfig();
+    cfg.secret_store = capture.secretStore();
+
+    try opencode_api_key.save(alloc, "oc_sk_logout-test-key");
+    const result = try runIfRequestedWithDeps(
+        alloc,
+        &.{ @constCast("logout"), @constCast("opencode") },
+        cfg,
+        capture.deps(),
+    );
+
+    try std.testing.expectEqual(RunResult.handled_success, result);
+    try std.testing.expectEqualStrings("Signed out of OpenCode.\n", capture.stdout.written());
+    try std.testing.expect((try opencode_api_key.load(alloc)) == null);
+}
+
 test "login google --api-key delegates secure input to the Keychain" {
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
@@ -8705,6 +8870,7 @@ const CaptureOutput = struct {
             .setup_terminal_available = captureSetupTerminalAvailable,
             .pick_login_provider = capturePickLoginProvider,
             .store_gemini_interactive = captureStoreGeminiInteractive,
+            .store_opencode_interactive = captureStoreOpencodeInteractive,
         };
     }
 
@@ -8745,6 +8911,11 @@ fn captureStoreGeminiInteractive(ctx: ?*anyopaque) host.SecretStoreWriteError!bo
     const capture: *CaptureOutput = @ptrCast(@alignCast(ctx.?));
     capture.gemini_interactive_calls += 1;
     return capture.gemini_interactive;
+}
+
+fn captureStoreOpencodeInteractive(_: ?*anyopaque) host.SecretStoreWriteError!bool {
+    // Test builds never use the Keychain, so the paste field reads the key.
+    return false;
 }
 
 fn captureReadMaskedKey(

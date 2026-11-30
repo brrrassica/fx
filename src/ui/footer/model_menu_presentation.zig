@@ -627,6 +627,7 @@ fn loadedCatalogStatusText(state: model_cache_runtime.ModelMenuCatalogState) ?[]
             .chatgpt_subscription => "Codex catalog: authenticated with a subscription.",
             .grok_subscription => "Grok catalog: authenticated with a subscription.",
             .gemini_api_key => "Google catalog: authenticated with Gemini API key.",
+            .opencode_api_key => "OpenCode catalog: authenticated with an API key.",
             .google_subscription => "Using your Google AI Pro or Ultra plan",
             .host_managed => "Provider catalog: authentication is managed by the host.",
             .configured => "Provider catalog: models from profile settings.",

@@ -65,7 +65,7 @@ pub fn authPickerRowCount(view: auth_runtime.PickerView) u16 {
         };
     }
     if (view.stage == .api_key) return 4;
-    if (view.stage == .root and view.include_skip) return 20;
+    if (view.stage == .root and view.include_skip) return 21;
     if (isSetupListStage(view.stage)) {
         const detail_count = view.selectedDetailLines().len;
         return @intCast(2 + @max(view.choiceCount(), 1) + if (detail_count > 0) 1 + detail_count else 0);
@@ -88,7 +88,7 @@ fn setupChoiceLabel(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                 .switch_provider => "Model provider",
                 .change_team => "Vercel team",
                 .switch_credential => "Credential source",
-                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .setup, .automatic => "",
+                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .opencode_api_key, .setup, .automatic => "",
             },
             .provider, .source, .team => "",
         },
@@ -99,6 +99,7 @@ fn setupChoiceLabel(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                 .grok_login => "Grok subscription",
                 .google_login => view.googlePlanLabel(),
                 .gemini_api_key => "Gemini API key",
+                .opencode_api_key => "OpenCode API key",
                 .setup => "AI Gateway API key",
                 .connections, .change_team, .switch_credential, .switch_provider, .automatic => "",
             },
@@ -120,7 +121,7 @@ fn setupChoiceValue(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                     view.activeSourceLabel()
                 else
                     "not connected",
-                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .setup, .automatic => "",
+                .login, .chatgpt_login, .grok_login, .google_login, .gemini_api_key, .opencode_api_key, .setup, .automatic => "",
             },
             .provider, .source, .team => "",
         },
@@ -131,6 +132,7 @@ fn setupChoiceValue(view: auth_runtime.PickerView, choice: auth_runtime.Choice) 
                 .grok_login => if (view.available_sources.contains(.grok_subscription)) "connected" else "not connected",
                 .google_login => if (view.available_sources.contains(.google_subscription)) "connected" else "not connected",
                 .gemini_api_key => if (view.available_sources.contains(.gemini_api_key)) "connected" else "not connected",
+                .opencode_api_key => if (view.available_sources.contains(.opencode_api_key)) "connected" else "not connected",
                 .setup => if (view.available_sources.contains(.stored_key))
                     "stored"
                 else if (view.available_sources.contains(.ai_gateway_api_key))
@@ -2412,7 +2414,7 @@ test "auth onboarding composes the welcome copy and setup choices" {
         .include_skip = true,
     };
 
-    try std.testing.expectEqual(@as(u16, 20), authPickerRowCount(view));
+    try std.testing.expectEqual(@as(u16, 21), authPickerRowCount(view));
     var screen: std.ArrayList(u8) = .empty;
     defer screen.deinit(alloc);
     for (0..authPickerRowCount(view)) |row_index| {
@@ -2460,11 +2462,15 @@ test "auth onboarding composes the welcome copy and setup choices" {
     defer gemini_row.deinit(alloc);
     try std.testing.expect(std.mem.find(u8, gemini_row.items, "Gemini API key") != null);
 
-    var unselected_row = try composeAuthPickerRow(alloc, view, 13, authPickerRowCount(view), 100);
+    var opencode_row = try composeAuthPickerRow(alloc, view, 13, authPickerRowCount(view), 100);
+    defer opencode_row.deinit(alloc);
+    try std.testing.expect(std.mem.find(u8, opencode_row.items, "OpenCode API key") != null);
+
+    var unselected_row = try composeAuthPickerRow(alloc, view, 14, authPickerRowCount(view), 100);
     defer unselected_row.deinit(alloc);
     try std.testing.expect(std.mem.find(u8, unselected_row.items, "Add an API key") != null);
 
-    var narrow_note = try composeAuthPickerRow(alloc, view, 14, authPickerRowCount(view), 58);
+    var narrow_note = try composeAuthPickerRow(alloc, view, 15, authPickerRowCount(view), 58);
     defer narrow_note.deinit(alloc);
     try std.testing.expect(std.mem.find(u8, narrow_note.items, "https://fx.sh/docs/stability") == null);
 

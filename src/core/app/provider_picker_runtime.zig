@@ -329,6 +329,10 @@ pub fn Runtime(comptime App: type) type {
                             try openKeyStageForProvider(app, query.prefix, .api_key, .google);
                             return true;
                         }
+                        if (provider == .opencode) {
+                            try openKeyStageForProvider(app, query.prefix, .api_key, .opencode);
+                            return true;
+                        }
                         // With detected keys the next column asks which to use
                         // (or `new` to paste one); with none there is nothing
                         // to ask, so the paste field opens directly.
@@ -415,6 +419,7 @@ pub fn Runtime(comptime App: type) type {
                 switch (target) {
                     .gateway => app.auth.openApiKeyPickerInline(app.alloc),
                     .google => app.auth.openGoogleApiKeyPickerInline(app.alloc),
+                    .opencode => app.auth.openOpencodeApiKeyPickerInline(app.alloc),
                 }
             }
             app.shell.render_requests.request(.footer);
@@ -710,6 +715,12 @@ fn providerAnnotation(
         else
             "Gemini API key · current";
     }
+    if (id == .opencode) {
+        return if (active_source == .opencode_api_key)
+            "OpenCode API key · current"
+        else
+            "OpenCode Go · current";
+    }
     return "current";
 }
 
@@ -724,6 +735,12 @@ fn methodAnnotation(
             .plan => if (in_use) view.googlePlanCurrentLabel() else view.googlePlanLabel(),
             .api_key => if (in_use) "Gemini API key · current" else "Gemini API key",
             .oauth => "",
+        };
+    }
+    if (provider == .opencode) {
+        return switch (method) {
+            .api_key => if (in_use) "OpenCode API key · current" else "OpenCode API key",
+            else => "",
         };
     }
     return if (in_use) "current" else "";
@@ -943,19 +960,19 @@ test "provider picker loading preserves query and selection instead of exposing 
     var app = ColumnTestApp.init(alloc);
     defer app.deinit();
     app.auth.inventory_refresh_active = true;
-    try app.input_runtime.textReplacementState().replace(alloc, "/provider co");
+    try app.input_runtime.textReplacementState().replace(alloc, "/provider codex");
     app.input_runtime.picker.provider_column_index = 2;
 
-    const pending = columnFor(&app, .provider, "co");
+    const pending = columnFor(&app, .provider, "codex");
     try std.testing.expectEqual(@as(usize, 1), pending.count);
     try std.testing.expectEqualStrings("checking credentials...", pending.labels[0]);
     try Runtime(ColumnTestApp).autocomplete(&app);
     Runtime(ColumnTestApp).navigate(&app, 1);
-    try std.testing.expectEqualStrings("/provider co", app.input_runtime.edit_state.input.items);
+    try std.testing.expectEqualStrings("/provider codex", app.input_runtime.edit_state.input.items);
     try std.testing.expectEqual(@as(usize, 2), app.input_runtime.picker.provider_column_index);
 
     app.auth.inventory_refresh_active = false;
-    const ready = columnFor(&app, .provider, "co");
+    const ready = columnFor(&app, .provider, "codex");
     try std.testing.expectEqual(@as(usize, 1), ready.count);
     try std.testing.expectEqualStrings("codex", ready.labels[0]);
     try Runtime(ColumnTestApp).autocomplete(&app);

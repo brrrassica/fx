@@ -2662,6 +2662,7 @@ pub const ModelListSnapshot = struct {
             .codex => provider_catalog.label(.codex),
             .grok => provider_catalog.label(.grok),
             .google => provider_catalog.label(.google),
+            .opencode => provider_catalog.label(.opencode),
             .configured => "configured provider",
         };
     }
