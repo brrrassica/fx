@@ -26,11 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests measure the Linux targets only. macOS runners are few,
-        # and the required macOS arm64 check waits for them, so the macOS
-        # targets are measured after the merge, on each push to main.
-        os: ${{ fromJSON(github.event_name == 'push' && '["linux", "macos"]' || '["linux"]') }}
-        arch: [x86_64, aarch64]
+        # Linux AMD64 only on this fork to avoid extra runner costs.
+        os: [linux]
+        arch: [x86_64]
     env:
       # A pull request compares to its base commit; a push to main compares
       # the new main commit to the main commit before it.
@@ -95,8 +93,7 @@ jobs:
           fi
           cat "$evidence_dir/head-sections.txt"
 
-      # These are release-style builds, and the Linux arm64 and macOS binaries
-      # run nowhere else on a pull request or a push to main.
+      # These are release-style builds.
       - name: Smoke test native binary
         env:
           AI_GATEWAY_API_KEY: ""

@@ -69,12 +69,6 @@ jobs:
         include:
           - name: linux-x86_64
             target: x86_64-linux
-          - name: linux-aarch64
-            target: aarch64-linux
-          - name: macos-x86_64
-            target: x86_64-macos
-          - name: macos-aarch64
-            target: aarch64-macos
     steps:
       - uses: actions/checkout@v4
         with:

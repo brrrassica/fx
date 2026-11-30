@@ -461,12 +461,6 @@ jobs:
         include:
           - platform: linux-x64
             target_flags: -Dtarget=x86_64-linux-gnu.2.34 -Dcpu=baseline
-          - platform: linux-arm64
-            target_flags: -Dtarget=aarch64-linux-gnu.2.34 -Dcpu=baseline
-          - platform: darwin-x64
-            target_flags: -Dtarget=x86_64-macos -Dcpu=baseline
-          - platform: darwin-arm64
-            target_flags: -Dtarget=aarch64-macos -Dcpu=baseline
     steps:
       - uses: actions/checkout@v4
 
@@ -759,7 +753,7 @@ jobs:
           node --experimental-wasm-jspi sdk/tests/test-node-bundled-assets.mjs
           node sdk/tests/test-node-package.mjs
           node sdk/tests/test-term-demo-package.mjs
-          node sdk/scripts/package-libfx.mjs sdk/dist native-addons/libfx.linux-x64.node native-addons/libfx.linux-arm64.node native-addons/libfx.darwin-x64.node native-addons/libfx.darwin-arm64.node
+          node sdk/scripts/package-libfx.mjs sdk/dist native-addons/libfx.linux-x64.node
           node --experimental-wasm-jspi sdk/tests/test-node-async-assets.mjs sdk/dist/libfx
           npm pack ./sdk/dist/libfx --ignore-scripts --json > "$RUNNER_TEMP/libfx-pack.json"
           mv "$(node -p 'require(process.env.RUNNER_TEMP + "/libfx-pack.json")[0].filename')" "$RUNNER_TEMP/libfx-package.tgz"
@@ -839,7 +833,7 @@ jobs:
 
       - name: Package libfx and its platform packages
         run: |
-          node sdk/scripts/package-libfx.mjs sdk/dist native-addons/libfx.linux-x64.node native-addons/libfx.linux-arm64.node native-addons/libfx.darwin-x64.node native-addons/libfx.darwin-arm64.node
+          node sdk/scripts/package-libfx.mjs sdk/dist native-addons/libfx.linux-x64.node
           npm pack ./sdk/dist/libfx --ignore-scripts --json > "$RUNNER_TEMP/libfx-pack.json"
           mv "$(node -p 'require(process.env.RUNNER_TEMP + "/libfx-pack.json")[0].filename')" "$RUNNER_TEMP/libfx-package.tgz"
           mkdir -p "$RUNNER_TEMP/libfx-native"

@@ -23,12 +23,6 @@ on:
         description: Qualified candidate PGSO artifact ID, from a dispatched branch run
         type: string
         default: ""
-  push:
-    branches: [main]
-  pull_request:
-  # The merge queue runs the required checks on each pull request on top of
-  # the newest main before it merges.
-  merge_group:
 
 concurrency:
   group: bench-${{ github.event_name == 'workflow_dispatch' && 'dispatch-' || '' }}${{ github.ref }}${{ (inputs.pgso_control_artifact != '' || inputs.pgso_candidate_artifact != '') && '-pgso-artifacts' || '' }}
